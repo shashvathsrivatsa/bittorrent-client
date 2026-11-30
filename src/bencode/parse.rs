@@ -13,7 +13,7 @@ pub fn parse(data: &[u8], i: &mut usize) -> Value {
 
             let value = raw.parse::<i64>().unwrap();
 
-            *i += (if value == 0 { 1 } else { (value.abs() as f64).log10().floor() as usize + 1 }) + 2;
+            *i += raw.len() + 2;
             Value::Int(value)
         },
         '0'..='9' => {
@@ -60,5 +60,4 @@ pub fn parse(data: &[u8], i: &mut usize) -> Value {
         _ => panic!("Unknown tag - error parsing torrent file {}", data[*i] as char)
     }
 }
-
 
