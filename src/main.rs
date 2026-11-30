@@ -4,9 +4,7 @@ use bittorrent::*;
 
 fn main() {
     let data: Vec<u8> = std::fs::read("example.torrent").unwrap();
-    let mut i = 0;
-
-    let x = parse(&data, &mut i);
+    let x = parse(&data, &mut 0);
     println!("{}", x);
 }
 

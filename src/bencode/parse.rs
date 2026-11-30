@@ -2,7 +2,7 @@ use crate::*;
 
 // ——— Parse ——————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-pub fn parse(data: &[u8], i: &mut usize) -> BencodeValue {
+pub fn parse(data: &[u8], i: &mut usize) -> Value {
     match data[*i] as char {
         'i' => {
             let raw: String = data.iter()
@@ -14,7 +14,7 @@ pub fn parse(data: &[u8], i: &mut usize) -> BencodeValue {
             let value = raw.parse::<i64>().unwrap();
 
             *i += (if value == 0 { 1 } else { (value.abs() as f64).log10().floor() as usize + 1 }) + 2;
-            BencodeValue::Int(value)
+            Value::Int(value)
         },
         '0'..='9' => {
             let raw: String = data.iter()
@@ -31,10 +31,10 @@ pub fn parse(data: &[u8], i: &mut usize) -> BencodeValue {
                 .copied().collect();
 
             *i += raw.len() + 1 + length;
-            BencodeValue::Bytes(value)
+            Value::Bytes(value)
         },
         'l' => {
-            let mut list: Vec<BencodeValue> = Vec::new();
+            let mut list: Vec<Value> = Vec::new();
             *i += 1;
 
             while data[*i] as char != 'e' {
@@ -42,20 +42,20 @@ pub fn parse(data: &[u8], i: &mut usize) -> BencodeValue {
             }
 
             *i += 1;
-            BencodeValue::List(list)
+            Value::List(list)
         },
         'd' => {
-            let mut dict: BTreeMap<Vec<u8>, BencodeValue> = BTreeMap::new();
+            let mut dict: BTreeMap<Vec<u8>, Value> = BTreeMap::new();
             *i += 1;
 
             while data[*i] as char != 'e' {
-                let BencodeValue::Bytes(key) = parse(data, i) else { panic!("Dict malformed"); };
+                let Value::Bytes(key) = parse(data, i) else { panic!("Dict malformed"); };
                 let value = parse(data, i);
                 dict.insert(key, value);
             }
 
             *i += 1;
-            BencodeValue::Dict(dict)
+            Value::Dict(dict)
         },
         _ => panic!("Unknown tag - error parsing torrent file {}", data[*i] as char)
     }
