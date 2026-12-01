@@ -2,5 +2,6 @@
 /target
 
 # Residuals
+out
 **.json
 **.torrent
