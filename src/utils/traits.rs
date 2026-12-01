@@ -20,7 +20,7 @@ pub trait Geolocation {
 
 impl Geolocation for SocketAddr {
     fn geolocate(&self) -> String {
-        let reader = maxminddb::Reader::open_readfile("geolocate/GeoLite2-City.mmdb").unwrap();
+        let reader = maxminddb::Reader::open_readfile("geolocation/GeoLite2-City.mmdb").unwrap();
         let result = reader.lookup(self.ip()).unwrap();
         let city: geoip2::City = result.decode().unwrap().unwrap();
 
