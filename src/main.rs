@@ -8,28 +8,51 @@ fn main() {
     let parsed = parse(&data, &mut 0);
     let torrent = Torrent::from_bencode_value(&parsed);
 
-    let info_hash = get_info_hash(&data);
+    let info_hash: [u8; 20] = get_info_hash(&data);
     let peer_id: [u8; 20] = Sha1::digest("yoooo").into();
 
-    println!("{}", parsed);
+    tracker(&torrent, &info_hash, &peer_id);
 }
 
-fn tracker(torrent: &Torrent) {
+fn tracker(torrent: &Torrent, info_hash: &[u8], peer_id: &[u8]) {
 
-    // Open a UDP socket, send a datagram to the tracker's IP:port (resolve the hostname first)
-    let socket = UdpSocket::bind("0.0.0.0:0").unwrap(); // 0 = random port
-    socket.send_to("yooooo".as_bytes(), "").unwrap();
+    // Connect
+    let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+    let announce_host = &torrent.announce[6..].split('/').next().unwrap();
+    let announce_ip: SocketAddr = announce_host.to_socket_addrs().unwrap().next().unwrap();
+    let transction_id = rand::random::<u32>().to_be_bytes();
+    println!("{}", announce_ip.geolocation());
 
+    let mut req: Vec<u8> = Vec::new();
+    req.extend_from_slice(&0x41727101980u64.to_be_bytes());  // protocol_id: magic constant
+    req.extend_from_slice(&0i32.to_be_bytes());              // action: connect
+    req.extend_from_slice(&transction_id);                   // transaction_id
+
+    socket.send_to(&req, announce_ip).unwrap();
     let mut resp = [0u8; 1024];
-    let (len, src) = socket.recv_from(&mut resp).unwrap();
+    let (len, _) = socket.recv_from(&mut resp).unwrap();
+    let connection_id: [u8; 8] = resp[8..len].try_into().unwrap();
+
+    // Announce
+    let mut req: Vec<u8> = Vec::new();
+    req.extend_from_slice(&connection_id);                        // connection_id
+    req.extend_from_slice(&1i32.to_be_bytes());                   // action: announce
+    req.extend_from_slice(&transction_id);                        // transction_id
+    req.extend_from_slice(info_hash);                             // info_hash
+    req.extend_from_slice(peer_id);                               // peer_id
+    req.extend_from_slice(&0i64.to_be_bytes());                   // downloaded
+    req.extend_from_slice(&torrent.length.to_be_bytes());         // left
+    req.extend_from_slice(&0i64.to_be_bytes());                   // uploaded
+    req.extend_from_slice(&2i32.to_be_bytes());                   // event: started
+    req.extend_from_slice(&0i32.to_be_bytes());                   // IP address
+    req.extend_from_slice(&rand::random::<u32>().to_be_bytes());  // key
+    req.extend_from_slice(&(-1i32).to_be_bytes());                // num_want
+    req.extend_from_slice(&6881u16.to_be_bytes());                // port
+
+    socket.send_to(&req, announce_ip).unwrap();
+    let mut resp = [0u8; 1024];
+    let (len, _) = socket.recv_from(&mut resp).unwrap();
     let resp = &resp[..len];
-
-    // Connect packet - 16 bytes: a fixed magic constant (0x41727101980), an action code (0 for connect), and a random transaction ID you pick
-
-    // Tracker sends back a 16-byte response: action, your transaction ID (echoed, verify it matches), and a connection_id
-
-    // Announce packet - a bigger payload (~98 bytes): the connection_id you just got, action 1 for announce, your transaction ID, your info hash, your peer ID, downloaded/left/uploaded byte counts, event (0 for "none"), your IP (0 to let tracker infer it), a key (random), num_want (-1 for default), and your listening port
-
-    // Tracker responds with: action, transaction ID, an interval (how often to re-announce), leecher count, seeder count, then a list of peers - each one is 4 bytes IP + 2 bytes port, repeated
+    println!("{:?}", resp);
 }
 
