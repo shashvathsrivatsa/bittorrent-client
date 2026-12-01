@@ -7,8 +7,8 @@ pub use utils::*;
 pub mod structs;
 pub use structs::*;
 
-pub mod network;
-pub use network::*;
+pub mod protocols;
+pub use protocols::*;
 
 pub use std::{
     collections::BTreeMap,

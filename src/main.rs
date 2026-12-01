@@ -11,6 +11,11 @@ fn main() {
     let info_hash: [u8; 20] = get_info_hash(&data);
     let peer_id: [u8; 20] = Sha1::digest("yoooo").into();
 
-    let _peers = tracker(&torrent, &info_hash, &peer_id);
+    // let peers = tracker(&torrent, &info_hash, &peer_id);
+    peer("24.135.80.63:6881".parse().unwrap());
+}
+
+pub fn peer(peer: SocketAddr) {
+
 }
 

@@ -16,7 +16,7 @@ pub fn tracker(
     let announce_ip: SocketAddr = announce_host.to_socket_addrs().unwrap().next().unwrap();
     let transction_id = rand::random::<u32>().to_be_bytes();
     println!("Tracker IP: {}", announce_ip);
-    println!("Tracker location: {}", announce_ip.geolocation());
+    println!("Tracker location: {}", announce_ip.geolocate());
 
     let mut req: Vec<u8> = Vec::new();
     req.extend_from_slice(&0x41727101980u64.to_be_bytes());  // protocol_id: magic constant
