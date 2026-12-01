@@ -4,11 +4,11 @@ pub use bencode::*;
 pub mod utils;
 pub use utils::*;
 
-pub mod info_hash;
-pub use info_hash::*;
+pub mod structs;
+pub use structs::*;
 
-pub mod torrent;
-pub use torrent::*;
+pub mod network;
+pub use network::*;
 
 pub use std::{
     collections::BTreeMap,
