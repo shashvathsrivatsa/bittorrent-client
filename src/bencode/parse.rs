@@ -2,7 +2,7 @@ use crate::*;
 
 // ——— Parse ——————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-pub fn parse(data: &[u8], i: &mut usize) -> Value {
+pub fn parse(data: &[u8], i: &mut usize) -> BencodeValue {
     match data[*i] as char {
         'i' => {
             let raw: String = data.iter()
@@ -14,7 +14,7 @@ pub fn parse(data: &[u8], i: &mut usize) -> Value {
             let value = raw.parse::<i64>().unwrap();
 
             *i += raw.len() + 2;
-            Value::Int(value)
+            BencodeValue::Int(value)
         },
         '0'..='9' => {
             let raw: String = data.iter()
@@ -31,10 +31,10 @@ pub fn parse(data: &[u8], i: &mut usize) -> Value {
                 .copied().collect();
 
             *i += raw.len() + 1 + length;
-            Value::Bytes(value)
+            BencodeValue::Bytes(value)
         },
         'l' => {
-            let mut list: Vec<Value> = Vec::new();
+            let mut list: Vec<BencodeValue> = Vec::new();
             *i += 1;
 
             while data[*i] as char != 'e' {
@@ -42,20 +42,20 @@ pub fn parse(data: &[u8], i: &mut usize) -> Value {
             }
 
             *i += 1;
-            Value::List(list)
+            BencodeValue::List(list)
         },
         'd' => {
-            let mut dict: BTreeMap<Vec<u8>, Value> = BTreeMap::new();
+            let mut dict: BTreeMap<Vec<u8>, BencodeValue> = BTreeMap::new();
             *i += 1;
 
             while data[*i] as char != 'e' {
-                let Value::Bytes(key) = parse(data, i) else { panic!("Dict malformed"); };
+                let BencodeValue::Bytes(key) = parse(data, i) else { panic!("Dict malformed"); };
                 let value = parse(data, i);
                 dict.insert(key, value);
             }
 
             *i += 1;
-            Value::Dict(dict)
+            BencodeValue::Dict(dict)
         },
         _ => panic!("Unknown tag - error parsing torrent file {}", data[*i] as char)
     }

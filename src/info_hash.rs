@@ -2,7 +2,7 @@ use crate::*;
 
 // ——— Info Hash ——————————————————————————————————————————————————————————————————————————————————————————————————————
 
-pub fn info_hash(data: &[u8]) -> [u8; 20] {
+pub fn get_info_hash(data: &[u8]) -> [u8; 20] {
     let (start, end) = find_offsets(data, &mut 0);
     if (start, end) == (0, 0) { panic!("Info key not found"); }
     Sha1::digest(&data[start..end]).into()
@@ -38,7 +38,7 @@ fn find_offsets(data: &[u8], i: &mut usize) -> (usize, usize) {
             *i += 1;
 
             while data[*i] as char != 'e' {
-                let Value::Bytes(key) = parse(data, i) else { panic!("Dict malformed"); };
+                let BencodeValue::Bytes(key) = parse(data, i) else { panic!("Dict malformed"); };
                 let start = *i;
                 find_offsets(data, i);
                 if String::from_utf8(key).unwrap() == "info" { return (start, *i); }

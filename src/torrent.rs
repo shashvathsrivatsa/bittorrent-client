@@ -1,0 +1,63 @@
+use crate::*;
+
+// ——— Torrent ————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+#[derive(Debug)]
+pub struct Torrent {
+    pub announce: String,
+    pub announce_list: Vec<Vec<String>>,
+    pub creation_date: u64,
+
+    pub length: i64,
+    pub name: String,
+    pub piece_length: i64,
+    pub pieces: Vec<[u8; 20]>,
+}
+
+impl Torrent {
+    pub fn from_bencode_value(root: &BencodeValue) -> Self {
+        let BencodeValue::Dict(torrent) = root else { panic!(); };
+
+        // Announce
+        let BencodeValue::Bytes(announce) = torrent.get("announce".as_bytes()).unwrap() else { panic!(); };
+        let announce = String::from_utf8(announce.clone()).unwrap();
+
+        // Anounce list
+        let BencodeValue::List(announce_list) = torrent.get("announce-list".as_bytes()).unwrap() else { panic!(); };
+        let announce_list: Vec<Vec<String>> = announce_list.into_iter().map(|item| {
+            let BencodeValue::List(item) = item else { panic!(); };
+
+            let item: Vec<String> = item.into_iter().map(|url| {
+                let BencodeValue::Bytes(url) = url.clone() else { panic!(); };
+                String::from_utf8(url).unwrap()
+            }).collect();
+
+            item
+        }).collect();
+
+        // Creation date
+        let BencodeValue::Int(creation_date) = torrent.get("creation date".as_bytes()).unwrap() else { panic!(); };
+        let creation_date = *creation_date as u64;
+
+        // Info length
+        let BencodeValue::Dict(info) = torrent.get("info".as_bytes()).unwrap() else { panic!(); };
+        let BencodeValue::Int(length) = info.get("length".as_bytes()).unwrap() else { panic!(); };
+        let length = *length;
+
+        // Info name
+        let BencodeValue::Bytes(name) = info.get("name".as_bytes()).unwrap() else { panic!(); };
+        let name = String::from_utf8(name.clone()).unwrap();
+
+        // Info piece length
+        let BencodeValue::Int(piece_length) = info.get("piece length".as_bytes()).unwrap() else { panic!(); };
+        let piece_length = *piece_length;
+
+        // Info pieces
+        let BencodeValue::Bytes(pieces) = info.get("pieces".as_bytes()).unwrap() else { panic!(); };
+        let pieces: Vec<[u8; 20]> = pieces.chunks(20).map(|chunk| chunk.try_into().unwrap()).collect();
+
+        // Return
+        Self { announce, announce_list, creation_date, length, name, piece_length, pieces }
+    }
+}
+
