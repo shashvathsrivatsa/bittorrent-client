@@ -13,7 +13,6 @@ fn main() {
 
     // let mut peers = tracker(&torrent, &info_hash, &peer_id);
     // peers.shuffle(&mut thread_rng());
-    // println!("{}", peers.len());
 
     // peers.into_iter().find(|&peer| {
     //     match peer_protocol(peer, &info_hash, &peer_id) {

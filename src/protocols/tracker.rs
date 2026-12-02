@@ -78,6 +78,7 @@ pub fn tracker(torrent: &Torrent, info_hash: &[u8], peer_id: &[u8]) -> Vec<Socke
     println!("Interval: {}", u32::from_be_bytes(interval).separate_with_commas());
     println!("Leechers: {}", u32::from_be_bytes(leechers).separate_with_commas());
     println!("Seeders: {}", u32::from_be_bytes(seeders).separate_with_commas());
+    println!("Peers: {}", peers.len());
 
     peers
 }

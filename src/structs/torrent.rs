@@ -30,8 +30,9 @@ impl Torrent {
     pub fn from_bencode_value(root: &BencodeValue) -> Self {
         let BencodeValue::Dict(torrent) = root else { panic!(); };
 
+        // TODO: later implement HTTP
         let parse_udp = |url: String| -> Option<SocketAddr> {
-            let host = url[6..].split('/').next().unwrap();
+            let host = url.split('/').nth(2).unwrap();
             match host.to_socket_addrs() {
                 Ok(mut ip) => ip.next(),
                 Err(_) => {
