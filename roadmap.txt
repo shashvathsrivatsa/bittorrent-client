@@ -1,3 +1,5 @@
+Connect with VPN (prevent leaks)
+
 Vibe coded super tuff UI (x ui, globe, points on map per seeder, streaming packets)
 
 Optimize download speed
