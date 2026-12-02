@@ -4,8 +4,8 @@ use crate::*;
 
 #[derive(Debug)]
 pub struct Torrent {
-    pub announce: String,
-    pub announce_list: Vec<Vec<String>>,
+    pub announce: SocketAddr,
+    pub announce_list: Vec<Vec<SocketAddr>>,
     pub creation_date: u64,
 
     pub content: FileType,
@@ -30,19 +30,30 @@ impl Torrent {
     pub fn from_bencode_value(root: &BencodeValue) -> Self {
         let BencodeValue::Dict(torrent) = root else { panic!(); };
 
+        let parse_udp = |url: String| -> Option<SocketAddr> {
+            let host = url[6..].split('/').next().unwrap();
+            match host.to_socket_addrs() {
+                Ok(mut ip) => ip.next(),
+                Err(_) => {
+                    println!("DNS failed - {}", host);
+                    None
+                },
+            }
+        };
+
         // Announce
         let BencodeValue::Bytes(announce) = torrent.get("announce".as_bytes()).unwrap() else { panic!(); };
-        let announce = String::from_utf8(announce.clone()).unwrap();
+        let announce = parse_udp(String::from_utf8(announce.clone()).unwrap()).unwrap();
 
         // Anounce list
         let BencodeValue::List(announce_list) = torrent.get("announce-list".as_bytes()).unwrap() else { panic!(); };
-        let announce_list: Vec<Vec<String>> = announce_list.into_iter().map(|item| {
+        let announce_list: Vec<Vec<SocketAddr>> = announce_list.into_iter().map(|item| {
             let BencodeValue::List(item) = item else { panic!(); };
 
-            let item: Vec<String> = item.into_iter().map(|url| {
+            let item: Vec<SocketAddr> = item.into_iter().map(|url| {
                 let BencodeValue::Bytes(url) = url.clone() else { panic!(); };
-                String::from_utf8(url).unwrap()
-            }).collect();
+                parse_udp(String::from_utf8(url).unwrap())
+            }).flatten().collect();
 
             item
         }).collect();

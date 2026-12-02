@@ -2,6 +2,7 @@
 name = "bittorrent"
 version = "0.1.0"
 edition = "2024"
+default-run = "bittorrent"
 
 [dependencies]
 maxminddb = "0.33.0"

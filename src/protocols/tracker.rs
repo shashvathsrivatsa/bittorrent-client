@@ -2,38 +2,33 @@ use crate::*;
 
 // ——— Tracker ————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-pub fn tracker(
-    torrent: &Torrent,
-    info_hash: &[u8],
-    peer_id: &[u8],
-) -> Vec<SocketAddr> {
+pub fn tracker(torrent: &Torrent, info_hash: &[u8], peer_id: &[u8]) -> Vec<SocketAddr> {
+    println!();
+    println!("Tracker IP: {}", torrent.announce);
+    println!("Tracker location: {}", torrent.announce.geolocate());
+
+    let transction_id = rand::random::<u32>().to_be_bytes();
 
     // Connect - send
     let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
     socket.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
 
-    let announce_host = &torrent.announce[6..].split('/').next().unwrap();
-    let announce_ip: SocketAddr = announce_host.to_socket_addrs().unwrap().next().unwrap();
-    let transction_id = rand::random::<u32>().to_be_bytes();
-    println!("Tracker IP: {}", announce_ip);
-    println!("Tracker location: {}", announce_ip.geolocate());
-
     let mut req: Vec<u8> = Vec::new();
     req.extend_from_slice(&0x41727101980u64.to_be_bytes());  // protocol_id: magic constant
     req.extend_from_slice(&0i32.to_be_bytes());              // action: connect
     req.extend_from_slice(&transction_id);                   // transaction_id
-    socket.send_to(&req, announce_ip).unwrap();
+    socket.send_to(&req, torrent.announce).unwrap();
 
     // Connect - receive
     let mut resp = [0u8; 1024];
     let (len, _) = socket.recv_from(&mut resp).unwrap();
-    if len != 16 { panic!("Malformed connection response"); }
+    if len != 16 { panic!("Malformed tracker connection response"); }
     let resp = &resp[0..len];
 
     let action_recv: [u8; 4] = resp[0..4].try_into().unwrap();
-    if action_recv != 0i32.to_be_bytes() { panic!("Malformed connection response"); }
+    if action_recv != 0i32.to_be_bytes() { panic!("Malformed tracker connection response"); }
     let transction_id_recv: [u8; 4] = resp[4..8].try_into().unwrap();
-    if transction_id_recv != transction_id { panic!("Malformed connection response"); }
+    if transction_id_recv != transction_id { panic!("Malformed tracker connection response"); }
 
     let connection_id: [u8; 8] = resp[8..16].try_into().unwrap();
 
@@ -57,18 +52,18 @@ pub fn tracker(
     req.extend_from_slice(&rand::random::<u32>().to_be_bytes());  // key
     req.extend_from_slice(&(-1i32).to_be_bytes());                // num_want
     req.extend_from_slice(&6881u16.to_be_bytes());                // port
-    socket.send_to(&req, announce_ip).unwrap();
+    socket.send_to(&req, torrent.announce).unwrap();
 
     // Announce - receive
     let mut resp = [0u8; 2048];
     let (len, _) = socket.recv_from(&mut resp).unwrap();
-    if len < 20 { panic!("Malformed announce response"); }
+    if len < 20 { panic!("Malformed tracker announce response"); }
     let resp = &resp[..len];
 
     let action_recv: [u8; 4] = resp[0..4].try_into().unwrap();
-    if action_recv != 1i32.to_be_bytes() { panic!("Malformed announce response"); }
+    if action_recv != 1i32.to_be_bytes() { panic!("Malformed tracker announce response"); }
     let transction_id_recv: [u8; 4] = resp[4..8].try_into().unwrap();
-    if transction_id_recv != transction_id { panic!("Malformed announce response"); }
+    if transction_id_recv != transction_id { panic!("Malformed tracker announce response"); }
 
     let interval: [u8; 4] = resp[8..12].try_into().unwrap();
     let leechers: [u8; 4] = resp[12..16].try_into().unwrap();
