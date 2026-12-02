@@ -1,3 +1,17 @@
 Vibe coded super tuff UI (x ui, globe, points on map per seeder, streaming packets)
+
+Optimize download speed
+    - Goal: be faster than qBittorrent
+    - It is on an individual basis (to increase your odds of being unchoked with that one peer, you gotta do some stuff)
+    - Deep rabbit hole
+        - Upload speed with that one peer
+        - Geographic proximity (location / latency) (via VPN)
+        - Connection age
+        - Piece selection strategy (another deep rabbit hole)
+        - DHT / PEX (finding more peers without relying solely on the tracker, giving you a bigger pool to pick good connections from)
+        - Number of upload slots you offer (if you implement generous unchoking yourself, more peers reciprocate back to you)
+        - Raw connection count / parallelism
+        - qBittorrent (features included) - request pipelining, rarest-first piece selection, endgame mode, µTP (uTorrent Transport Protocol - a congestion-aware alternative to raw TCP), DHT, PEX, connection management across many peers
+
 Bittorrent v2
 
