@@ -62,7 +62,7 @@ pub fn peer_protocol(peer: SocketAddr, info_hash: &[u8], peer_id: &[u8]) -> Resu
             4 => {
                 let piece_index = u32::from_be_bytes(msg.try_into().unwrap());
                 println!("Have: {}", piece_index.separate_with_commas());
-                clean_buf(&mut n, &mut buf, 4 + msg_length); 
+                clean_buf(&mut n, &mut buf, 4 + msg_length);
             }
             5 => {
                 let bitfield = &msg;
