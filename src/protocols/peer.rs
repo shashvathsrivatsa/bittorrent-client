@@ -13,8 +13,8 @@ pub fn peer_protocol(
     println!("Peer location: {}", peer.geolocate());
 
     // Handshake - send
-    let mut stream = TcpStream::connect_timeout(&peer, Duration::from_secs(20))?;
-    stream.set_read_timeout(Some(Duration::from_secs(20)))?;
+    let mut stream = TcpStream::connect_timeout(&peer, Duration::from_secs(5))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
 
     let mut req: Vec<u8> = Vec::new();
     req.extend_from_slice(&19u8.to_be_bytes());               // length prefix
@@ -52,6 +52,9 @@ pub fn peer_protocol(
     let mut piece_index = 0;
     let mut block_index = 0;
 
+    let mut bytes_recv = 0;
+    let mut timestamp_reset = Instant::now();
+
     // Message
     loop { 
         while n < 4 {
@@ -71,7 +74,7 @@ pub fn peer_protocol(
 
             // Choke
             0 => {
-                println!("Choke");
+                println!("Choked");
                 clean_buf(&mut n, &mut buf, 4 + msg_length);
             }
 
@@ -79,17 +82,21 @@ pub fn peer_protocol(
             1 => {
                 println!("Unchoked");
 
-                // TODO experiment with max request size
-                let mut req: Vec<u8> = Vec::new();
-                req.extend_from_slice(&13u32.to_be_bytes());     // msg_length
-                req.extend_from_slice(&6u8.to_be_bytes());       // msg_type - request
-                req.extend_from_slice(&0u32.to_be_bytes());      // piece index
-                req.extend_from_slice(&0u32.to_be_bytes());      // begin
-                req.extend_from_slice(&16384u32.to_be_bytes());  // length
-                stream.write_all(&req).unwrap();
-                println!("Sent request - 0, 0");
+                for _ in 0..1 {
+                    // TODO experiment with max request size
+                    let mut req: Vec<u8> = Vec::new();
+                    req.extend_from_slice(&13u32.to_be_bytes());     // msg_length
+                    req.extend_from_slice(&6u8.to_be_bytes());       // msg_type - request
+                    req.extend_from_slice(&0u32.to_be_bytes());      // piece index
+                    req.extend_from_slice(&0u32.to_be_bytes());      // begin
+                    req.extend_from_slice(&16384u32.to_be_bytes());  // length
+                    stream.write_all(&req).unwrap();
+                    println!("Sent request - 0, 0");
 
-                block_index += 1;
+                    timestamp_reset = Instant::now();
+                    block_index += 1;
+                }
+
                 clean_buf(&mut n, &mut buf, 4 + msg_length);
             }
 
@@ -141,6 +148,17 @@ pub fn peer_protocol(
                 println!("Piece received: {}, {}, {}", piece_index_recv, begin_recv, piece.len());
 
                 piece_buf.extend_from_slice(piece);
+                bytes_recv += piece.len();
+
+                // Download speed
+                if timestamp_reset.elapsed().as_secs() >= 5 {
+                    println!(
+                        "\x1b[32mDownload speed: {}/s\x1b[0m",
+                        ByteSize(bytes_recv as u64 / timestamp_reset.elapsed().as_secs()),
+                    );
+                    bytes_recv = 0;
+                    timestamp_reset = Instant::now();
+                }
 
                 // If piece done
                 let piece_len = if piece_index == torrent.piece_hashes.len() - 1 {

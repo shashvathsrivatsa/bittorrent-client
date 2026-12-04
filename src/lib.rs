@@ -15,9 +15,10 @@ pub use std::{
     fmt,
     io::{ Read, Write },
     net::{ Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket, TcpStream },
-    time::Duration,
+    time::{ Duration, Instant },
 };
 
+pub use bytesize::ByteSize;
 pub use maxminddb::geoip2;
 pub use rand::{ Rng, seq::SliceRandom, thread_rng };
 pub use serde_json;

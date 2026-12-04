@@ -6,6 +6,7 @@ version = 4
 name = "bittorrent"
 version = "0.1.0"
 dependencies = [
+ "bytesize",
  "maxminddb",
  "rand",
  "serde",
@@ -22,6 +23,12 @@ checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
 dependencies = [
  "generic-array",
 ]
+
+[[package]]
+name = "bytesize"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7354288c522e7e980fafd2075d63d1285794c3a6a16cdd492f189ea406e5f18b"
 
 [[package]]
 name = "cfg-if"
