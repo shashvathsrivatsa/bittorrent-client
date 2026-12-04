@@ -1,5 +1,7 @@
 Connect with VPN (prevent leaks)
 
+Dynamic pipelining (adjust based on throughput)
+
 Vibe coded super tuff UI (x ui, globe, points on map per seeder, streaming packets)
 
 Optimize download speed

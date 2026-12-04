@@ -42,18 +42,20 @@ pub fn peer_protocol(
     if info_hash_recv != info_hash { panic!("Malformed peer handshake response"); }
 
     println!("Handshake successful");
+    stream.set_read_timeout(Some(Duration::from_secs(20)))?;
     clean_buf(&mut n, &mut buf, 68);
 
     // State
     let mut bitfield: Vec<u8> = Vec::new();
     let mut received: Vec<u8> = Vec::new();
 
-    let mut piece_buf: Vec<u8> = Vec::with_capacity(torrent.piece_length);
-    let mut piece_index = 0;
-    let mut block_index = 0;
-
-    let mut bytes_recv = 0;
-    let mut timestamp_reset = Instant::now();
+    let mut peer_state = PeerState {
+        piece_buf: Vec::with_capacity(torrent.piece_length),
+        piece_index: 0,
+        block_index: 0,
+        bytes_recv: 0,
+        timestamp_reset: Instant::now(),
+    };
 
     // Message
     loop { 
@@ -82,21 +84,11 @@ pub fn peer_protocol(
             1 => {
                 println!("Unchoked");
 
-                for _ in 0..1 {
-                    // TODO experiment with max request size
-                    let mut req: Vec<u8> = Vec::new();
-                    req.extend_from_slice(&13u32.to_be_bytes());     // msg_length
-                    req.extend_from_slice(&6u8.to_be_bytes());       // msg_type - request
-                    req.extend_from_slice(&0u32.to_be_bytes());      // piece index
-                    req.extend_from_slice(&0u32.to_be_bytes());      // begin
-                    req.extend_from_slice(&16384u32.to_be_bytes());  // length
-                    stream.write_all(&req).unwrap();
-                    println!("Sent request - 0, 0");
-
-                    timestamp_reset = Instant::now();
-                    block_index += 1;
+                for _ in 0..128 {
+                    next_block(torrent, &mut peer_state, &mut stream);
                 }
 
+                peer_state.timestamp_reset = Instant::now();
                 clean_buf(&mut n, &mut buf, 4 + msg_length);
             }
 
@@ -144,60 +136,17 @@ pub fn peer_protocol(
 
                 let piece_index_recv = u32::from_be_bytes(msg[0..4].try_into().unwrap());
                 let begin_recv = u32::from_be_bytes(msg[4..8].try_into().unwrap());
-                let piece = &msg[8..];
-                println!("Piece received: {}, {}, {}", piece_index_recv, begin_recv, piece.len());
+                let block = &msg[8..];
+                println!(
+                    "Block received: {}, {}, {}",
+                    piece_index_recv,
+                    begin_recv / block.len() as u32,
+                    block.len(),
+                );
 
-                piece_buf.extend_from_slice(piece);
-                bytes_recv += piece.len();
+                if handle_block(torrent, &mut peer_state, block) { return Ok(()); };
+                next_block(torrent, &mut peer_state, &mut stream);
 
-                // Download speed
-                if timestamp_reset.elapsed().as_secs() >= 5 {
-                    println!(
-                        "\x1b[32mDownload speed: {}/s\x1b[0m",
-                        ByteSize(bytes_recv as u64 / timestamp_reset.elapsed().as_secs()),
-                    );
-                    bytes_recv = 0;
-                    timestamp_reset = Instant::now();
-                }
-
-                // If piece done
-                let piece_len = if piece_index == torrent.piece_hashes.len() - 1 {
-                    let total_len = match &torrent.content {
-                        FileType::SingleFile(len) => *len,
-                        FileType::MultiFile(files) => files.iter().map(|file| file.length).sum(),
-                    };
-                    let rem = total_len % torrent.piece_length;
-                    if rem == 0 { torrent.piece_length } else { rem }
-                } else {
-                    torrent.piece_length
-                };
-
-                if piece_buf.len() == piece_len {
-                    let piece_hash: [u8; 20] = Sha1::digest(&piece_buf).into();
-                    if piece_hash != torrent.piece_hashes[piece_index] { panic!("Piece hashes don't match"); }
-
-                    std::fs::write(format!("pieces/{}.piece", piece_index), &piece_buf).unwrap();
-
-                    block_index = 0;
-                    piece_index += 1;
-                    if piece_index == torrent.piece_hashes.len() { return Ok(()); }
-
-                    piece_buf = Vec::with_capacity(torrent.piece_length);
-                }
-
-                // Next piece
-                let length = (torrent.piece_length - (block_index * 16384)).min(16384);
-
-                let mut req: Vec<u8> = Vec::new();
-                req.extend_from_slice(&13u32.to_be_bytes());                         // msg_length
-                req.extend_from_slice(&6u8.to_be_bytes());                           // msg_type - request
-                req.extend_from_slice(&(piece_index as u32).to_be_bytes());          // piece index
-                req.extend_from_slice(&(block_index as u32 * 16384).to_be_bytes());  // begin
-                req.extend_from_slice(&(length as u32).to_be_bytes());               // length
-                stream.write_all(&req).unwrap();
-                println!("Sent request - {}, {}", piece_index, block_index);
-
-                block_index += 1;
                 clean_buf(&mut n, &mut buf, 4 + msg_length);
             }
 
@@ -210,5 +159,80 @@ pub fn peer_protocol(
     }
 
     // ↓ Bitfield, ↑ Interest, ↓ Unchoke, ↑ Request, ↓ Piece, (↑ Request, ↓ Piece)...
+}
+
+struct PeerState {
+    piece_buf: Vec<u8>,
+    piece_index: usize,
+    block_index: usize,
+
+    bytes_recv: usize,
+    timestamp_reset: Instant,
+}
+
+
+fn handle_block(torrent: &Torrent, peer_state: &mut PeerState, block: &[u8]) -> bool {
+    peer_state.piece_buf.extend_from_slice(block);
+    peer_state.bytes_recv += block.len();
+
+    // Download speed
+    if peer_state.timestamp_reset.elapsed().as_secs() >= 5 {
+        std::fs::write(
+            "speed",
+            format!(
+                "Download speed: {}/s",
+                ByteSize(peer_state.bytes_recv as u64 / peer_state.timestamp_reset.elapsed().as_secs()),
+            ),
+        ).unwrap();
+        peer_state.bytes_recv = 0;
+        peer_state.timestamp_reset = Instant::now();
+    }
+
+    // If piece done
+    let piece_len = if peer_state.piece_index == torrent.piece_hashes.len() - 1 {
+        let total_len = match &torrent.content {
+            FileType::SingleFile(len) => *len,
+            FileType::MultiFile(files) => files.iter().map(|file| file.length).sum(),
+        };
+        let rem = total_len % torrent.piece_length;
+        if rem == 0 { torrent.piece_length } else { rem }
+    } else {
+        torrent.piece_length
+    };
+
+    if peer_state.piece_buf.len() == piece_len {
+        let piece_hash: [u8; 20] = Sha1::digest(&peer_state.piece_buf).into();
+        if piece_hash != torrent.piece_hashes[peer_state.piece_index - 1] { panic!("Piece hashes don't match"); }
+
+        std::fs::write(format!("pieces/{}.piece", peer_state.piece_index), &peer_state.piece_buf).unwrap();
+
+        if peer_state.piece_index == torrent.piece_hashes.len() { return true; }
+        peer_state.piece_buf = Vec::with_capacity(torrent.piece_length);
+    }
+
+    false
+}
+
+fn next_block(torrent: &Torrent, peer_state: &mut PeerState, stream: &mut TcpStream) {
+    let length = (torrent.piece_length - (peer_state.block_index * 16384)).min(16384);
+
+    // TODO experiment with max request size
+    let mut req: Vec<u8> = Vec::new();
+    req.extend_from_slice(&13u32.to_be_bytes());                                    // msg_length
+    req.extend_from_slice(&6u8.to_be_bytes());                                      // msg_type - request
+    req.extend_from_slice(&(peer_state.piece_index as u32).to_be_bytes());          // piece index
+    req.extend_from_slice(&(peer_state.block_index as u32 * 16384).to_be_bytes());  // begin
+    req.extend_from_slice(&(length as u32).to_be_bytes());                          // length
+    stream.write_all(&req).unwrap();
+    println!("Sent request: {}, {}", peer_state.piece_index, peer_state.block_index);
+
+    let total_blocks = (torrent.piece_length as f64 / 16384.0).ceil() as usize;
+
+    if peer_state.block_index + 1 == total_blocks {
+        peer_state.piece_index += 1;
+        peer_state.block_index = 0;
+    } else {
+        peer_state.block_index += 1;
+    }
 }
 

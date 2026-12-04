@@ -2,7 +2,9 @@
 /target
 
 # Residuals
-out
 **.json
 **.torrent
 **.piece
+
+out
+speed
