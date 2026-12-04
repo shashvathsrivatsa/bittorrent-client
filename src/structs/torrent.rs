@@ -10,19 +10,19 @@ pub struct Torrent {
 
     pub content: FileType,
     pub name: String,
-    pub piece_length: i64,
-    pub pieces: Vec<[u8; 20]>,
+    pub piece_length: usize,
+    pub piece_hashes: Vec<[u8; 20]>,
 }
 
 #[derive(Debug)]
 pub enum FileType {
-    SingleFile(i64),
+    SingleFile(usize),
     MultiFile(Vec<File>)
 }
 
 #[derive(Debug)]
 pub struct File {
-    pub length: i64,
+    pub length: usize,
     pub path: Vec<String>,
 }
 
@@ -36,7 +36,7 @@ impl Torrent {
             match host.to_socket_addrs() {
                 Ok(mut ip) => ip.next(),
                 Err(_) => {
-                    println!("DNS failed - {}", host);
+                    eprintln!("DNS failed - {}", host);
                     None
                 },
             }
@@ -74,7 +74,7 @@ impl Torrent {
                     let BencodeValue::Dict(file) = file else { panic!(); };
 
                     let BencodeValue::Int(length) = file.get("length".as_bytes()).unwrap() else { panic!(); };
-                    let length = *length;
+                    let length = *length as usize;
 
                     let BencodeValue::List(path) = file.get("path".as_bytes()).unwrap() else { panic!(); };
 
@@ -90,7 +90,8 @@ impl Torrent {
             },
             None => {
                 let BencodeValue::Int(length) = info.get("length".as_bytes()).unwrap() else { panic!(); };
-                FileType::SingleFile(*length)
+                let length = *length as usize;
+                FileType::SingleFile(length)
             }
         };
 
@@ -100,14 +101,14 @@ impl Torrent {
 
         // Piece length
         let BencodeValue::Int(piece_length) = info.get("piece length".as_bytes()).unwrap() else { panic!(); };
-        let piece_length = *piece_length;
+        let piece_length = *piece_length as usize;
 
         // Pieces
-        let BencodeValue::Bytes(pieces) = info.get("pieces".as_bytes()).unwrap() else { panic!(); };
-        let pieces: Vec<[u8; 20]> = pieces.chunks(20).map(|chunk| chunk.try_into().unwrap()).collect();
+        let BencodeValue::Bytes(piece_hashes) = info.get("pieces".as_bytes()).unwrap() else { panic!(); };
+        let piece_hashes: Vec<[u8; 20]> = piece_hashes.chunks(20).map(|chunk| chunk.try_into().unwrap()).collect();
 
         // Return
-        Self { announce, announce_list, creation_date, content, name, piece_length, pieces }
+        Self { announce, announce_list, creation_date, content, name, piece_length, piece_hashes }
     }
 }
 

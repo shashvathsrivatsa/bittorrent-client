@@ -7,6 +7,7 @@ fn main() {
 
     let parsed = parse(&data, &mut 0);
     let torrent = Torrent::from_bencode_value(&parsed);
+    println!("Total pieces: {}", torrent.piece_hashes.len());
 
     let info_hash: [u8; 20] = get_info_hash(&data);
     let peer_id: [u8; 20] = Sha1::digest("yoooo").into();
@@ -24,7 +25,9 @@ fn main() {
     //     }
     // });
 
-    peer_protocol("92.253.215.19:33337".parse().unwrap(), &info_hash, &peer_id).unwrap();
+    std::fs::remove_dir_all("pieces").ok();
+    std::fs::create_dir_all("pieces").unwrap();    // move this into state creation when upgrade to async
+    peer_protocol(&torrent, "92.253.215.19:33337".parse().unwrap(), &info_hash, &peer_id).unwrap();
 
     println!();
 }

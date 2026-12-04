@@ -2,14 +2,19 @@ use crate::*;
 
 // ——— Peer ———————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-pub fn peer_protocol(peer: SocketAddr, info_hash: &[u8], peer_id: &[u8]) -> Result<(), std::io::Error> {
+pub fn peer_protocol(
+    torrent: &Torrent,
+    peer: SocketAddr,
+    info_hash: &[u8],
+    peer_id: &[u8],
+) -> Result<(), std::io::Error> {
     println!();
     println!("Peer IP: {}", peer);
     println!("Peer location: {}", peer.geolocate());
 
     // Handshake - send
-    let mut stream = TcpStream::connect_timeout(&peer, Duration::from_secs(5))?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut stream = TcpStream::connect_timeout(&peer, Duration::from_secs(10))?;
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
 
     let mut req: Vec<u8> = Vec::new();
     req.extend_from_slice(&19u8.to_be_bytes());               // length prefix
@@ -39,6 +44,14 @@ pub fn peer_protocol(peer: SocketAddr, info_hash: &[u8], peer_id: &[u8]) -> Resu
     println!("Handshake successful");
     clean_buf(&mut n, &mut buf, 68);
 
+    // State
+    let mut bitfield: Vec<u8> = Vec::new();
+    let mut received: Vec<u8> = Vec::new();
+
+    let mut piece_buf: Vec<u8> = Vec::with_capacity(torrent.piece_length);
+    let mut piece_index = 0;
+    let mut block_index = 0;
+
     // Message
     loop { 
         while n < 4 {
@@ -55,20 +68,54 @@ pub fn peer_protocol(peer: SocketAddr, info_hash: &[u8], peer_id: &[u8]) -> Resu
         let msg = &buf[5..(4 + msg_length)];
 
         match msg_type {
+
+            // Unchoke
             1 => {
                 println!("Unchoked");
-                clean_buf(&mut n, &mut buf, 4 + msg_length);
-            }
-            4 => {
-                let piece_index = u32::from_be_bytes(msg.try_into().unwrap());
-                println!("Have: {}", piece_index.separate_with_commas());
-                clean_buf(&mut n, &mut buf, 4 + msg_length);
-            }
-            5 => {
-                let bitfield = &msg;
-                println!("Bitfield received ({} bits)", (bitfield.len() * 8).separate_with_commas());
 
-                // later only send interest if peer has something you don't have
+                // TODO experiment with max request size
+                let mut req: Vec<u8> = Vec::new();
+                req.extend_from_slice(&13u32.to_be_bytes());     // msg_length
+                req.extend_from_slice(&6u8.to_be_bytes());       // msg_type - request
+                req.extend_from_slice(&0u32.to_be_bytes());      // piece index
+                req.extend_from_slice(&0u32.to_be_bytes());      // begin
+                req.extend_from_slice(&16384u32.to_be_bytes());  // length
+                stream.write_all(&req).unwrap();
+                println!("Sent request - 0, 0");
+
+                block_index += 1;
+                clean_buf(&mut n, &mut buf, 4 + msg_length);
+            }
+
+            // Have
+            4 => {
+                if bitfield.len() == 0 { eprintln!("Bitfield not received yet"); }
+
+                let piece_index = u32::from_be_bytes(msg.try_into().unwrap());
+                let byte_index = (piece_index / 8) as usize;
+                let bit_pos = 7 - (piece_index % 8);
+                let mask = 1 << bit_pos;
+                bitfield[byte_index] |= mask;
+
+                println!(
+                    "Have received ({} pieces)",
+                    bitfield.iter().map(|byte| byte.count_ones()).sum::<u32>().separate_with_commas()
+                );
+
+                clean_buf(&mut n, &mut buf, 4 + msg_length);
+            }
+
+            // Bitfield
+            5 => {
+                bitfield = msg.to_vec();
+                received = vec![0u8; bitfield.len()];
+
+                println!(
+                    "Bitfield received ({} pieces)",
+                    bitfield.iter().map(|byte| byte.count_ones()).sum::<u32>().separate_with_commas()
+                );
+
+                // TODO only send interest if peer has something you don't have
                 let mut req: Vec<u8> = Vec::new();
                 req.extend_from_slice(&1u32.to_be_bytes());  // msg_length
                 req.extend_from_slice(&2u8.to_be_bytes());   // msg_type - interested
@@ -77,10 +124,68 @@ pub fn peer_protocol(peer: SocketAddr, info_hash: &[u8], peer_id: &[u8]) -> Resu
 
                 clean_buf(&mut n, &mut buf, 4 + msg_length);
             }
+
+            // Piece
+            7 => {
+                if received.len() == 0 { eprintln!("Received not initialized yet"); }
+
+                let piece_index_recv = u32::from_be_bytes(msg[0..4].try_into().unwrap());
+                let begin_recv = u32::from_be_bytes(msg[4..8].try_into().unwrap());
+                let piece = &msg[8..];
+                println!("Piece received: {}, {}, {}", piece_index_recv, begin_recv, piece.len());
+
+                piece_buf.extend_from_slice(piece);
+
+                // If piece done
+                let piece_len = if piece_index == torrent.piece_hashes.len() - 1 {
+                    let total_len = match &torrent.content {
+                        FileType::SingleFile(len) => *len,
+                        FileType::MultiFile(files) => files.iter().map(|file| file.length).sum(),
+                    };
+                    let rem = total_len % torrent.piece_length;
+                    if rem == 0 { torrent.piece_length } else { rem }
+                } else {
+                    torrent.piece_length
+                };
+
+                if piece_buf.len() == piece_len {
+                    let piece_hash: [u8; 20] = Sha1::digest(&piece_buf).into();
+                    if piece_hash != torrent.piece_hashes[piece_index] { panic!("Piece hashes don't match"); }
+
+                    std::fs::write(format!("pieces/{}.piece", piece_index), &piece_buf).unwrap();
+
+                    block_index = 0;
+                    piece_index += 1;
+                    if piece_index == torrent.piece_hashes.len() { return Ok(()); }
+
+                    piece_buf = Vec::with_capacity(torrent.piece_length);
+                }
+
+                // Next piece
+                let length = (torrent.piece_length - (block_index * 16384)).min(16384);
+
+                let mut req: Vec<u8> = Vec::new();
+                req.extend_from_slice(&13u32.to_be_bytes());                         // msg_length
+                req.extend_from_slice(&6u8.to_be_bytes());                           // msg_type - request
+                req.extend_from_slice(&(piece_index as u32).to_be_bytes());          // piece index
+                req.extend_from_slice(&(block_index as u32 * 16384).to_be_bytes());  // begin
+                req.extend_from_slice(&(length as u32).to_be_bytes());               // length
+                stream.write_all(&req).unwrap();
+                println!("Sent request - {}, {}", piece_index, block_index);
+
+                block_index += 1;
+                clean_buf(&mut n, &mut buf, 4 + msg_length);
+            }
+
+            // Unknown
             _ => {
                 println!("{:?}", &buf[..n]);
+                println!("{}", n);
                 panic!("Unknown message type: {}", msg_type)
             }
         };
     }
+
+    // ↓ Bitfield, ↑ Interest, ↓ Unchoke, ↑ Request, ↓ Piece, (↑ Request, ↓ Piece)...
 }
+
