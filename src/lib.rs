@@ -20,6 +20,7 @@ pub use std::{
 
 pub use maxminddb::geoip2;
 pub use rand::{ Rng, seq::SliceRandom, thread_rng };
+pub use serde_json;
 pub use sha1::{ Sha1, Digest };
 pub use thousands::Separable;
 

@@ -13,8 +13,8 @@ pub fn peer_protocol(
     println!("Peer location: {}", peer.geolocate());
 
     // Handshake - send
-    let mut stream = TcpStream::connect_timeout(&peer, Duration::from_secs(10))?;
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut stream = TcpStream::connect_timeout(&peer, Duration::from_secs(20))?;
+    stream.set_read_timeout(Some(Duration::from_secs(20)))?;
 
     let mut req: Vec<u8> = Vec::new();
     req.extend_from_slice(&19u8.to_be_bytes());               // length prefix
@@ -68,6 +68,12 @@ pub fn peer_protocol(
         let msg = &buf[5..(4 + msg_length)];
 
         match msg_type {
+
+            // Choke
+            0 => {
+                println!("Choke");
+                clean_buf(&mut n, &mut buf, 4 + msg_length);
+            }
 
             // Unchoke
             1 => {
@@ -180,7 +186,6 @@ pub fn peer_protocol(
             // Unknown
             _ => {
                 println!("{:?}", &buf[..n]);
-                println!("{}", n);
                 panic!("Unknown message type: {}", msg_type)
             }
         };
