@@ -2,7 +2,7 @@ use crate::*;
 
 // ——— Peer ———————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-pub fn peer_protocol(
+pub async fn peer_protocol(
     torrent: &Torrent,
     peer: SocketAddr,
     info_hash: &[u8],
@@ -13,7 +13,7 @@ pub fn peer_protocol(
     println!("Peer location: {}", peer.geolocate());
 
     // Handshake - send
-    let mut stream = TcpStream::connect_timeout(&peer, Duration::from_secs(5))?;
+    let mut stream = std::net::TcpStream::connect_timeout(&peer, Duration::from_secs(5))?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
 
     let mut req: Vec<u8> = Vec::new();
@@ -42,7 +42,6 @@ pub fn peer_protocol(
     if info_hash_recv != info_hash { panic!("Malformed peer handshake response"); }
 
     println!("Handshake successful");
-    stream.set_read_timeout(Some(Duration::from_secs(20)))?;
     clean_buf(&mut n, &mut buf, 68);
 
     // State
@@ -58,6 +57,7 @@ pub fn peer_protocol(
     };
 
     // Message
+    // ↓ Bitfield, ↑ Interest, ↓ Unchoke, ↑ Request, ↓ Piece, (↑ Request, ↓ Piece)...
     loop { 
         while n < 4 {
             n += stream.read(&mut buf[n..])?;
@@ -144,7 +144,13 @@ pub fn peer_protocol(
                     block.len(),
                 );
 
-                if handle_block(torrent, &mut peer_state, block) { return Ok(()); };
+                match handle_block(torrent, &mut peer_state, block) {
+                    Ok(_) => (),
+                    Err(e) => match e.as_str() {
+                        "Content done" => return Ok(()),
+                        _ => eprintln!("\x1b[0;31m{e}\x1b[0m"),
+                    }
+                }
                 next_block(torrent, &mut peer_state, &mut stream);
 
                 clean_buf(&mut n, &mut buf, 4 + msg_length);
@@ -157,8 +163,6 @@ pub fn peer_protocol(
             }
         };
     }
-
-    // ↓ Bitfield, ↑ Interest, ↓ Unchoke, ↑ Request, ↓ Piece, (↑ Request, ↓ Piece)...
 }
 
 struct PeerState {
@@ -171,7 +175,7 @@ struct PeerState {
 }
 
 
-fn handle_block(torrent: &Torrent, peer_state: &mut PeerState, block: &[u8]) -> bool {
+fn handle_block(torrent: &Torrent, peer_state: &mut PeerState, block: &[u8]) -> Result<(), String> {
     peer_state.piece_buf.extend_from_slice(block);
     peer_state.bytes_recv += block.len();
 
@@ -202,18 +206,18 @@ fn handle_block(torrent: &Torrent, peer_state: &mut PeerState, block: &[u8]) -> 
 
     if peer_state.piece_buf.len() == piece_len {
         let piece_hash: [u8; 20] = Sha1::digest(&peer_state.piece_buf).into();
-        if piece_hash != torrent.piece_hashes[peer_state.piece_index - 1] { panic!("Piece hashes don't match"); }
+        if piece_hash != torrent.piece_hashes[peer_state.piece_index - 1] { return Err("Piece hashes don't match".to_string()); }
 
         std::fs::write(format!("pieces/{}.piece", peer_state.piece_index), &peer_state.piece_buf).unwrap();
 
-        if peer_state.piece_index == torrent.piece_hashes.len() { return true; }
+        if peer_state.piece_index == torrent.piece_hashes.len() { return Err("Content done".to_string()); }
         peer_state.piece_buf = Vec::with_capacity(torrent.piece_length);
     }
 
-    false
+    Ok(())
 }
 
-fn next_block(torrent: &Torrent, peer_state: &mut PeerState, stream: &mut TcpStream) {
+fn next_block(torrent: &Torrent, peer_state: &mut PeerState, stream: &mut std::net::TcpStream) {
     let length = (torrent.piece_length - (peer_state.block_index * 16384)).min(16384);
 
     // TODO experiment with max request size

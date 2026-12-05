@@ -2,7 +2,7 @@ use crate::*;
 
 // ——— Torrent ————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Torrent {
     pub announce: SocketAddr,
     pub announce_list: Vec<Vec<SocketAddr>>,
@@ -14,13 +14,13 @@ pub struct Torrent {
     pub piece_hashes: Vec<[u8; 20]>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum FileType {
     SingleFile(usize),
     MultiFile(Vec<File>)
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct File {
     pub length: usize,
     pub path: Vec<String>,
